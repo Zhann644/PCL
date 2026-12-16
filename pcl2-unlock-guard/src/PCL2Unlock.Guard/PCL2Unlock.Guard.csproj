@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <AssemblyName>PCL2UnlockGuard</AssemblyName>
+    <RootNamespace>PCL2Unlock.Guard</RootNamespace>
+    <Prefer32Bit>false</Prefer32Bit>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PCL2Unlock.Core\PCL2Unlock.Core.csproj" />
+  </ItemGroup>
+</Project>

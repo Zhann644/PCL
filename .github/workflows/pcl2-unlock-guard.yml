@@ -1,0 +1,146 @@
+name: Build PCL2 Unlock Guard (Windows)
+
+on:
+  push:
+    paths:
+      - 'pcl2-unlock-guard/**'
+      - '.github/workflows/pcl2-unlock-guard.yml'
+  pull_request:
+    paths:
+      - 'pcl2-unlock-guard/**'
+      - '.github/workflows/pcl2-unlock-guard.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Build
+        shell: pwsh
+        run: |
+          dotnet build pcl2-unlock-guard/PCL2Unlock.sln -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      # 固定到已确认包含 PCL 2.99.1.1 的上游提交，避免测试跟着上游新版本漂移。
+      # 测试只下载 PCL 到 runner 临时目录，不把它打进发布包。
+      - name: Download PCL 2.99.1.1 test fixture
+        shell: pwsh
+        run: |
+          curl.exe -L --fail --retry 3 -o pcl-fixture.tar.gz "https://codeload.github.com/Meloong-Git/PCL/tar.gz/6141c93e6044d78d28e9d59b539cc87975f08dad"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          tar -xzf pcl-fixture.tar.gz
+          $zip = Get-ChildItem -Path . -Recurse -Filter '最新正式版.zip' |
+            Where-Object { $_.FullName -like '*PCL-6141c93e*' } |
+            Select-Object -First 1
+          if (-not $zip) { throw 'Could not locate 最新正式版.zip in the pinned upstream archive.' }
+          Expand-Archive -LiteralPath $zip.FullName -DestinationPath pcl-fixture -Force
+          Get-ChildItem pcl-fixture
+
+      - name: Core tests
+        shell: pwsh
+        run: |
+          $pcl = Join-Path $PWD 'pcl-fixture/Plain Craft Launcher 2.exe'
+          dotnet run --project pcl2-unlock-guard/tests/PCL2Unlock.Tests/PCL2Unlock.Tests.csproj -c Release --no-build -- "$pcl"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Assemble Windows release
+        shell: pwsh
+        run: |
+          $release = Join-Path $PWD 'release'
+          New-Item -ItemType Directory -Force $release | Out-Null
+
+          $cli = Join-Path $PWD 'pcl2-unlock-guard/src/PCL2Unlock.Cli/bin/Release/net48'
+          $guard = Join-Path $PWD 'pcl2-unlock-guard/src/PCL2Unlock.Guard/bin/Release/net48'
+
+          foreach ($name in @('PCL2Unlock.exe', 'PCL2Unlock.exe.config', 'PCL2Unlock.Core.dll', 'dnlib.dll', 'Newtonsoft.Json.dll')) {
+            Copy-Item (Join-Path $cli $name) $release -Force
+          }
+          foreach ($name in @('PCL2UnlockGuard.exe', 'PCL2UnlockGuard.exe.config')) {
+            Copy-Item (Join-Path $guard $name) $release -Force
+          }
+          Copy-Item (Join-Path $PWD 'pcl2-unlock-guard/README.md') $release -Force
+          Copy-Item (Join-Path $PWD 'pcl2-unlock-guard/LICENSE') $release -Force
+
+          Compress-Archive -Path (Join-Path $release '*') -DestinationPath (Join-Path $PWD 'PCL2Unlock-Windows.zip') -Force
+          Get-ChildItem $release
+
+      - name: CLI E2E smoke test (apply / status / install / simulated update / uninstall)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $release = Join-Path $PWD 'release'
+          $cli = Join-Path $release 'PCL2Unlock.exe'
+          $smoke = Join-Path $PWD 'smoke'
+          New-Item -ItemType Directory -Force $smoke | Out-Null
+
+          $target = Join-Path $smoke 'Plain Craft Launcher 2.exe'
+          Copy-Item (Join-Path $PWD 'pcl-fixture/Plain Craft Launcher 2.exe') $target -Force
+
+          # 把测试用的配置和守卫数据隔离到仓库目录，避免污染 runner 用户配置。
+          $env:PCL2UNLOCK_HOME = Join-Path $PWD 'smoke-home'
+          $env:PCL2UNLOCK_PCL_CONFIG = Join-Path $PWD 'smoke-config.json'
+
+          & $cli apply $target --no-pause
+          if ($LASTEXITCODE -ne 0) { throw "apply failed with exit code $LASTEXITCODE" }
+
+          $status = & $cli status $target --no-pause
+          if ($LASTEXITCODE -ne 0) { throw "status failed with exit code $LASTEXITCODE" }
+          if (($status -join "`n") -notmatch '\[PATCHED\]') {
+            throw "status did not report [PATCHED]:`n$($status -join "`n")"
+          }
+
+          & $cli install $target --no-pause
+          if ($LASTEXITCODE -ne 0) { throw "install failed with exit code $LASTEXITCODE" }
+
+          Start-Sleep -Milliseconds 800
+
+          # 模拟 PCL 内置更新：用原版新文件覆盖主程序。Windows 上文件可能短暂被守卫读取，失败时重试。
+          $copied = $false
+          for ($attempt = 0; $attempt -lt 10; $attempt++) {
+            try {
+              Copy-Item (Join-Path $PWD 'pcl-fixture/Plain Craft Launcher 2.exe') $target -Force
+              $copied = $true
+              break
+            } catch {
+              Start-Sleep -Milliseconds 200
+            }
+          }
+          if (-not $copied) { throw 'Could not overwrite the PCL copy to simulate an update.' }
+
+          $restored = $false
+          for ($i = 0; $i -lt 40; $i++) {
+            Start-Sleep -Milliseconds 500
+            $status = & $cli status $target --no-pause
+            if (($status -join "`n") -match '\[PATCHED\]') {
+              $restored = $true
+              break
+            }
+          }
+          if (-not $restored) { throw 'The update guard did not re-apply the binary patch after a simulated PCL update.' }
+
+          & $cli uninstall --no-pause
+          if ($LASTEXITCODE -ne 0) { throw "uninstall failed with exit code $LASTEXITCODE" }
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PCL2Unlock-Windows
+          path: PCL2Unlock-Windows.zip
+          if-no-files-found: error

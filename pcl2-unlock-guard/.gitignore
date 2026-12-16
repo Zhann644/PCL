@@ -1,0 +1,10 @@
+**/bin/
+**/obj/
+dist/
+release/
+smoke/
+smoke-home/
+*.zip
+*.user
+*.suo
+.vs/
