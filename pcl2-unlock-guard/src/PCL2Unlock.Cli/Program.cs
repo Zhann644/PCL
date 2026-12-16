@@ -303,8 +303,9 @@ namespace PCL2Unlock.Cli
         private static IEnumerable<string> ResolveTargets(CliOptions options, bool allowSaved, bool allowPrompt)
         {
             var found = new List<string>();
+            bool explicitTargets = options.Targets.Count > 0;
 
-            if (options.Targets.Count > 0)
+            if (explicitTargets)
             {
                 foreach (string arg in options.Targets)
                 {
@@ -312,25 +313,27 @@ namespace PCL2Unlock.Cli
                     if (file != null) found.Add(file);
                 }
             }
-
-            if (found.Count == 0 && allowSaved)
+            else
             {
-                GuardSettings saved = GuardSettings.Load();
-                foreach (string target in saved.Targets)
+                if (allowSaved)
                 {
-                    if (File.Exists(target)) found.Add(Path.GetFullPath(target));
+                    GuardSettings saved = GuardSettings.Load();
+                    foreach (string target in saved.Targets)
+                    {
+                        if (File.Exists(target)) found.Add(Path.GetFullPath(target));
+                    }
                 }
-            }
 
-            if (found.Count == 0)
-            {
-                string? running = FindRunningPcl();
-                if (running != null) found.Add(running);
-            }
+                if (found.Count == 0)
+                {
+                    string? running = FindRunningPcl();
+                    if (running != null) found.Add(running);
+                }
 
-            if (found.Count == 0)
-            {
-                foreach (string candidate in FindNearbyPcl()) found.Add(candidate);
+                if (found.Count == 0)
+                {
+                    foreach (string candidate in FindNearbyPcl()) found.Add(candidate);
+                }
             }
 
             found = found
@@ -339,7 +342,7 @@ namespace PCL2Unlock.Cli
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
-            if (found.Count == 0 && allowPrompt && !Console.IsInputRedirected)
+            if (found.Count == 0 && !explicitTargets && allowPrompt && !Console.IsInputRedirected)
             {
                 Console.WriteLine("没有自动找到 PCL。");
                 Console.Write("请把 Plain Craft Launcher 2.exe 拖到这里，或粘贴完整路径（直接回车取消）：");

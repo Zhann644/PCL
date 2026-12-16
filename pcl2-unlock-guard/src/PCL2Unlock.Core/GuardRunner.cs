@@ -12,7 +12,7 @@ namespace PCL2Unlock
         private readonly Dictionary<string, string> _lastReport = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, DateTime> _nextAttempt = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
 
-        private static readonly TimeSpan FailureRetryDelay = TimeSpan.FromSeconds(5);
+        private static readonly TimeSpan FailureRetryDelay = TimeSpan.FromSeconds(30);
 
         public void Run(EventWaitHandle? stopEvent, CancellationToken cancellationToken)
         {
@@ -131,7 +131,7 @@ namespace PCL2Unlock
                 }
                 catch (Exception ex)
                 {
-                    _nextAttempt[candidate] = DateTime.UtcNow.AddSeconds(5);
+                    _nextAttempt[candidate] = DateTime.UtcNow.Add(FailureRetryDelay);
                     LogOnce(candidate, "exception", "处理失败：" + ex.Message);
                     continue;
                 }
@@ -154,7 +154,7 @@ namespace PCL2Unlock
                 }
                 else
                 {
-                    _nextAttempt[candidate] = DateTime.UtcNow.AddSeconds(5);
+                    _nextAttempt[candidate] = DateTime.UtcNow.Add(FailureRetryDelay);
                     LogOnce(candidate, "failed", "解锁失败：" + result.Message + (result.Error != null ? " " + result.Error.Message : ""));
                 }
             }
