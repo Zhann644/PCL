@@ -46,10 +46,12 @@ jobs:
           curl.exe -L --fail --retry 3 -o pcl-fixture.tar.gz "https://codeload.github.com/Meloong-Git/PCL/tar.gz/6141c93e6044d78d28e9d59b539cc87975f08dad"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           tar -xzf pcl-fixture.tar.gz
-          $zip = Get-ChildItem -Path . -Recurse -Filter '最新正式版.zip' |
-            Where-Object { $_.FullName -like '*PCL-6141c93e*' } |
-            Select-Object -First 1
-          if (-not $zip) { throw 'Could not locate 最新正式版.zip in the pinned upstream archive.' }
+
+          # 归档解压后的顶层目录名是 PCL-<sha>，里面的最新正式版.zip 可能因解码方式不同而文件名不可直接匹配。
+          $source = Get-ChildItem -Directory | Where-Object { $_.Name -like 'PCL-*' } | Select-Object -First 1
+          if (-not $source) { throw 'Could not locate extracted PCL source directory.' }
+          $zip = Get-ChildItem -LiteralPath $source.FullName -Filter '*.zip' | Select-Object -First 1
+          if (-not $zip) { throw 'Could not locate the latest PCL zip in the pinned upstream archive.' }
           Expand-Archive -LiteralPath $zip.FullName -DestinationPath pcl-fixture -Force
           Get-ChildItem pcl-fixture
 
