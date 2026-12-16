@@ -2,6 +2,10 @@
 
 第三方工具，与 Plain Craft Launcher（PCL）官方及龙腾猫跃没有任何隶属或合作关系。仅在你自己的 Windows 机器上修改本地的 PCL 副本。
 
+- 工具源码位置：<https://github.com/Zhann644/PCL/tree/main/pcl2-unlock-guard>
+- Windows 构建 Action：<https://github.com/Zhann644/PCL/actions/workflows/pcl2-unlock-guard.yml>
+- 发布产物名：`PCL2Unlock-Windows`
+
 它解决的不是"一次性改一个 EXE"，而是三件事：
 
 1. 解除 PCL 2.99.1.x 对 Minecraft 本体 / 模组 / 整合包下载的封锁。
